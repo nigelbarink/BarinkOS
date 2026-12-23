@@ -1,5 +1,7 @@
 #include "pci.h"
 
+constexpr PCI::ClassCode PCI::ClassCodeNames[];
+
 void PCI::Scan(){
      
         int devicesFound = 0;

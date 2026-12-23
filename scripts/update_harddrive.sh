@@ -1,14 +1,9 @@
 #!/bin/bash
+# Update the kernel on the FAT16 partition of disk.img using mtools (no root needed)
 
-echo "running in cwd : "
- echo $(pwd)
-echo "Mount harddrive image as block device"
-sudo losetup /dev/loop9 disk.img
-sudo mount /dev/loop9 /mnt
+OFFSET=$((2048 * 512))
 
-echo "Copy over kernel binary"
-sudo cp build/kernel/myos.bin /mnt/boot/myos.bin
+mcopy -i disk.img@@$OFFSET build/kernel/myos.bin ::/boot/myos.bin -o
+mcopy -i disk.img@@$OFFSET kernel/grub.cfg ::/boot/grub/grub.cfg -o
 
-echo "unmount image"
-sudo umount /mnt
-sudo losetup -d /dev/loop9
+echo "Kernel updated on disk.img"

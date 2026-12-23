@@ -193,7 +193,15 @@ FAT_TYPE FAT::DetermineFATType(BiosParameterBlock* bpb){
 };
 BiosParameterBlock* FAT::GetBiosParameterBlock(bool DEBUG  ){
     BiosParameterBlock* bpb = (BiosParameterBlock*) malloc(sizeof(BiosParameterBlock));
-    uint16_t StartAddress = 0x00 ;
+    // Find the first FAT16 partition in the MBR and read the BPB from its start LBA
+    MBR* mbr = GetPartitions(false);
+    uint32_t StartAddress = 0;
+    for (int i = 0; i < 4; i++){
+        if (mbr->TableEntries[i].PartitionType == 0x06){
+            StartAddress = mbr->TableEntries[i].LBA_partition_start;
+            break;
+        }
+    }
     ATAPIO::Read(ATAPIO_PORT::Primary, DEVICE_DRIVE::MASTER, StartAddress, (uint16_t*) bpb);
 
     if(DEBUG)
