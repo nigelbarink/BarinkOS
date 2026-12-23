@@ -18,22 +18,22 @@ void SetupPhysicalMemoryManager(uint32_t mapAddress, uint32_t memorySize )
         Every block (1 bit) represent an page 
     */
 
-    // Set the maximum number of blocks
+    // 1 bit = 1 page (4 KiB). bit index = addr >> 12
     max_blocks = (uint32_t)memorySize / BLOCK_SIZE ;
     printf("Max Blocks: %d\n", max_blocks);
-    
-    // Set size of the bitmap 
-    uint32_t bitmap_size = max_blocks / 32;
+
+    // Bitmap size in bytes: one bit per block
+    uint32_t bitmap_size = (max_blocks + 7) / 8;
     printf("Bitmap size: %d bytes\n",bitmap_size);
 
-    // Set blocks used to zero
+    // All blocks start as used; available regions are freed later
     used_blocks = max_blocks;
-    
+
     // set the address of the memory bitmap
     memoryBitMap = (uint32_t*) mapAddress;
 
-    // Set all places in memory as free
-    memset(memoryBitMap, 0xFFFFFFFF,  max_blocks / 32  ); 
+    // Set all places in memory as used (0xFF = bit clear = used in this convention)
+    memset(memoryBitMap, 0xFF, bitmap_size);
 }
 
 // NOTE: This can only give blocks of 4kb at a time!
@@ -47,8 +47,8 @@ void* allocate_block() {
         return 0;
     }
 
-    // Find 1 free block somewhere
-    int free_block_index = bitmap_first_unset(memoryBitMap, max_blocks / 8 );
+    // Find 1 free block somewhere (map_size is in uint32_t words)
+    int free_block_index = bitmap_first_unset(memoryBitMap, (max_blocks + 31) / 32);
 
     if(free_block_index == -1)
     {
@@ -85,27 +85,29 @@ void free_block(void* p) {
 }
 
 void allocate_region(uint32_t startAddress, uint32_t size) {
-    // every bit should be 4KiB 
-    // every byte is 8*4KiB = 32KiB
-    
-    int NumberOfBlocksToAllocate = ( size / 1024) / 4  / 8 + 1;
-    int startBlock = (startAddress / 1024) / 4 / 8 ;
+    // 1 bit = 1 page (4 KiB): bit index = addr >> 12
+    int startBlock = startAddress >> 12;
+    int NumberOfBlocksToAllocate = (size + BLOCK_SIZE - 1) >> 12;
 
     for( int i = 0; i < NumberOfBlocksToAllocate; i++)
     {
-        bitmap_unset(memoryBitMap, startBlock + i);// allocate region causes #PF Exception
+        int idx = startBlock + i;
+        if (idx < 0 || (uint32_t)idx >= max_blocks) continue; // outside managed RAM
+        bitmap_unset(memoryBitMap, idx);
         used_blocks++;
     }
 }
 
 void deallocate_region(uint32_t  StartAddress , uint32_t size ) {
-    // reverse of what happened in allocate_region
-    int NumberOfBlocks = (size / 1024) / 4 / 8 + 1;
-    int startBlock = (StartAddress / 1024) / 4 / 8;
+    // reverse of allocate_region; 1 bit = 1 page (4 KiB)
+    int startBlock = StartAddress >> 12;
+    int NumberOfBlocks = (size + BLOCK_SIZE - 1) >> 12;
 
     for(int i = 0; i < NumberOfBlocks; i++)
     {
-        bitmap_set(memoryBitMap, startBlock + i);
+        int idx = startBlock + i;
+        if (idx < 0 || (uint32_t)idx >= max_blocks) continue; // outside managed RAM
+        bitmap_set(memoryBitMap, idx);
         used_blocks --;
     }
 }

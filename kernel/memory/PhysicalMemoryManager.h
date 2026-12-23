@@ -6,7 +6,7 @@
 #include "../terminal/kterm.h"
 #include "../bitmap.h"
 
-#define BLOCK_SIZE 4092 
+#define BLOCK_SIZE 4096
 
 
 void SetupPhysicalMemoryManager(uint32_t mapAddress, uint32_t memorySize);
