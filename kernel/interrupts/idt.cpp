@@ -4,6 +4,28 @@
 #include "../i386/processor.h"
 #include "../memory/VirtualMemoryManager.h"
 #include "../syscalls.h"
+#include "../serial.h"
+
+// Print a formatted line to both VGA (printf) and serial (print_serial)
+static void pf_log(const char* msg){
+    printf("%s", msg);
+    print_serial(msg);
+}
+
+static void pf_log_hex(const char* label, uint32_t val){
+    char buf[64];
+    int i = 0;
+    // label
+    while (label[i] && i < 40){ buf[i] = label[i]; i++; }
+    // 0x + 8 hex digits
+    buf[i++]='0'; buf[i++]='x';
+    for (int s = 28; s >= 0; s -= 4){
+        uint32_t nib = (val >> s) & 0xF;
+        buf[i++] = nib < 10 ? '0'+nib : 'a'+nib-10;
+    }
+    buf[i++]='\n'; buf[i]=0;
+    pf_log(buf);
+}
 
 
 IDT_entry idt_table[256];
@@ -165,12 +187,14 @@ void irs_handler (registers* regs) {
         break;
         
         case 14:
-            // Page Fault Exception #PF
-            printf("#PF\n");
+            // Page Fault Exception #PF — dump CR2, CR3, error code and EIP over serial
+            pf_log("\n#PF page fault!\n");
             #define ALIGN(addr, align) (((addr) & ~((align) - 1)) + (align))
             FaultingAddress = processor::GetCR2();
-            
-            printf("Accessing the linear address 0x%x resulted in a page fault!\n\n", FaultingAddress);
+            pf_log_hex("CR2 (faulting linear address): ", FaultingAddress);
+            pf_log_hex("CR3 (page directory base):    ", processor::GetCR3());
+            pf_log_hex("EIP (faulting instruction):   ", regs->eip);
+            pf_log_hex("Error code:                   ", regs->err_code);
         
             // Error code of 32 bits are on the stack
             // CR2 register contains the 32-bit linear virtual address that generated the exception
@@ -184,29 +208,26 @@ void irs_handler (registers* regs) {
             #define PF_ERR_SHADOW_STACK_BIT 0x7
             #define PF_ERR_SOFTWARE_GUARD_EXTENSION_BIT 0xE
 
-            printf("REASON: \n\n");
+            pf_log("REASON:\n");
 
-         
             if (regs->err_code & PF_ERR_PRESENT_BIT ){
-                printf("* Page protection violation!\n");
+                pf_log("* Page protection violation!\n");
             } else{
-                printf("* Page not-present!\n");
-                //Immediate_Map(FaultingAddress, FaultingAddress);
-             
+                pf_log("* Page not-present!\n");
             }
 
             if(regs->err_code & PF_ERR_WRITE_BIT){
-                printf("* Write access violation!\n");
+                pf_log("* Write access violation!\n");
             } else{
-                printf("* Read access violation!\n");
+                pf_log("* Read access violation!\n");
             }
 
             if(regs->err_code & PF_ERR_USER_BIT){
-                printf("* Violation from user-space (CPL=3)\n");
+                pf_log("* Violation from user-space (CPL=3)\n");
             }
 
             if(regs->err_code & PF_ERR_INSTRUCTION_FETCH_BIT){
-                printf("* Caused by an instruction fetch. \n");
+                pf_log("* Caused by an instruction fetch.\n");
             }
 
 
