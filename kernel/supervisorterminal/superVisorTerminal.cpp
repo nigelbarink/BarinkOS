@@ -104,7 +104,7 @@ extern "C" void startSuperVisorTerminal()
                     uint32_t fb = g_fb_addr;
                     uint32_t fb_pages = (g_fb_pitch * g_fb_height + 4095) / 4096;
                     for (uint32_t p = 0; p < fb_pages; p++)
-                        Immediate_Map((uint32_t)PADDR_TO_VADDR(fb + p * 4096), fb + p * 4096);
+                        Immediate_Map(fb + p * 4096, fb + p * 4096); // identity-map framebuffer
                     printf("Framebuffer at 0x%x (%dx%dx%d)\n", fb,
                            g_fb_width, g_fb_height, g_fb_bpp);
                     // draw a colourful demo: border, diagonal lines, rectangles

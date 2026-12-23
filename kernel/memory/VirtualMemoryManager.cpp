@@ -1,5 +1,6 @@
 #include "VirtualMemoryManager.h"
 #include "PhysicalMemoryManager.h"
+#include "../klog.h"
 #include "../../CoreLib/Memory.h"
 
 #define ALIGN(addr, align) (((addr) & ~((align) - 1 )) + (align))
@@ -32,7 +33,7 @@ static inline uint32_t* page_table_for(uint32_t vaddr){
 void AllocatePage(uint32_t vaddr)
 {
     int pde = vaddr >> 22;
-    int pte = (vaddr >> 12) & 0x1FFF;
+    int pte = (vaddr >> 12) & 0x3FF;
 
     printf("Allocation happening at PDE: %d PTE: %d\n", pde, pte);
 
@@ -47,10 +48,12 @@ void AllocatePage(uint32_t vaddr)
         void* new_page_table = allocate_block();
         memset(new_page_table, 0, 1024 * sizeof(uint32_t));
         pd[pde] = VADDR_TO_PADDR(new_page_table) | 0x3;
+        // invalidate the recursive mapping of the new page table so the PDE takes effect
+        asm volatile ("invlpg (%0)" :: "r" ((uint32_t)page_table_for(vaddr)) : "memory");
     }
 
     uint32_t* pt = page_table_for(vaddr);
-    printf("Page table address: 0x%x\n", (uint32_t)pt);
+    printf("Immediate_Map vaddr=0x%x pde=%d pte=%d pt=0x%x pde_val=0x%x\n", vaddr, pde, pte, (uint32_t)pt, page_directory()[pde]);
 
     if (pt[pte] & 0x1)
     {
@@ -66,7 +69,7 @@ void AllocatePage(uint32_t vaddr)
 void FreePage(uint32_t vaddr)
 {
     int pde = vaddr >> 22;
-    int pte = (vaddr >> 12) & 0x1FFF;
+    int pte = (vaddr >> 12) & 0x3FF;
 
     uint32_t* pd = page_directory();
     uint32_t* pt = page_table_for(vaddr);
@@ -82,7 +85,7 @@ void Immediate_Map(uint32_t vaddr, uint32_t paddr)
 {
     printf("map 0x%x to 0x%x\n", paddr, vaddr);
     int pde = vaddr >> 22;
-    int pte = (vaddr >> 12) & 0x1FFF;
+    int pte = (vaddr >> 12) & 0x3FF;
 
     uint32_t* pd = page_directory();
 
@@ -91,12 +94,13 @@ void Immediate_Map(uint32_t vaddr, uint32_t paddr)
         void* new_page_table = allocate_block();
         memset(new_page_table, 0, 1024 * sizeof(uint32_t));
         pd[pde] = VADDR_TO_PADDR(new_page_table) | 0x3;
+        asm volatile ("invlpg (%0)" :: "r" ((uint32_t)page_table_for(vaddr)) : "memory");
     } else {
         printf("Directory entry is marked as present\n");
     }
 
     uint32_t* pt = page_table_for(vaddr);
-    printf("Page table address: 0x%x\n", (uint32_t)pt);
+    printf("Immediate_Map vaddr=0x%x pde=%d pte=%d pt=0x%x pde_val=0x%x\n", vaddr, pde, pte, (uint32_t)pt, page_directory()[pde]);
 
     if (pt[pte] & 0x1)
     {

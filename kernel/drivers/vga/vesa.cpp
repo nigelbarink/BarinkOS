@@ -34,9 +34,8 @@ bool setVBEMode(uint16_t width, uint16_t height, uint8_t bpp){
     g_fb_height = bga_read(VBE_DISPI_INDEX_YRES);
     g_fb_bpp = bga_read(VBE_DISPI_INDEX_BPP);
     g_fb_pitch = g_fb_width * (g_fb_bpp / 8);
-    g_fb_addr = 0xE0000000; // QEMU BGA framebuffer is at this physical address
+    g_fb_addr = 0xFD000000; // QEMU -vga std: VBE linear framebuffer is PCI BAR0 at 0xFD000000
 
-    print_dbg("BGA readback: %dx%d %dbpp\n", g_fb_width, g_fb_height, g_fb_bpp);
     return g_fb_width == width && g_fb_height == height && g_fb_bpp == bpp;
 }
 
@@ -55,7 +54,8 @@ void initVBEDevice(multiboot_info_t* mbt){
 
 void putPixel( int x, int y , uint32_t colour){
     if (g_fb_addr == 0) return;
-    *(uint32_t*) ( (uint32_t)PADDR_TO_VADDR(g_fb_addr) + g_fb_pitch * y + 4 * x ) = colour;
+    // framebuffer is identity-mapped at its physical address (no kernel offset)
+    *(uint32_t*) ( g_fb_addr + g_fb_pitch * y + 4 * x ) = colour;
 }
 void drawLine(int x1, int y1, int x2, int y2, uint32_t colour ){
     print_dbg("drawline\n");
