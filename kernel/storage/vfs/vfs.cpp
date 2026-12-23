@@ -1,5 +1,6 @@
 #include "vfs.h"
 #include <stdint-gcc.h>
+#include "../../klog.h"
 #include "../../memory/KernelHeap.h"
 #include "../ata pio/ATAPIO.h"
 #include "../partitiontables/mbr/MasterBootRecord.h"
@@ -58,64 +59,76 @@ int VirtualFileSystem::register_filesystem(struct filesystem* fs) {
 
 }
 
+// Compare an 8.3 on-disk name (space-padded, 11 chars) with a path
+// component (e.g. "FONT" vs "FONT    PSF"). Compares case-insensitively,
+// padding the short name with spaces up to 11 chars.
+static bool name_matches(const char* disk_name, const char* component){
+    char padded[12] = {' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',0};
+    // copy basename (up to 8 chars or '.')
+    int b = 0;
+    while (b < 8 && component[b] != 0 && component[b] != '.'){ padded[b] = component[b]; b++; }
+    // extension after '.'
+    int e = 0;
+    if (component[b] == '.'){
+        for (b++; e < 3 && component[b] != 0; e++, b++)
+            padded[8 + e] = component[b];
+    }
+    // uppercase both sides and compare all 11 chars
+    for (int j = 0; j < 11; j++){
+        char a = padded[j], c = disk_name[j];
+        if (a >= 'a' && a <= 'z') a -= 32;
+        if (c >= 'a' && c <= 'z') c -= 32;
+        if (a != c) return false;
+    }
+    return true;
+}
+
 FILE* VirtualFileSystem::open(const char* pathname, int flags){
-    // 1. Lookup pathname from the root node
-    // 2. Create a new file descriptor for this inode if found.
-    // 3. Create a new file if O_CREATE is specified in the flags.
-    FILE* file = (FILE*) malloc(sizeof (FILE)) ;
-    auto* rootentry = rootfs->root;
+    if (rootfs == nullptr || rootfs->root == nullptr)
+        return nullptr;
+
+    // copy the path into a mutable buffer (strtok mutates its input — bug 7)
+    char pathbuf[256];
+    int pi = 0;
+    for (; pathname[pi] != 0 && pi < 255; pi++) pathbuf[pi] = pathname[pi];
+    pathbuf[pi] = 0;
+
+    // walk components: start at root dentry
+    DirectoryNode* current = rootfs->root;
     char* tokstate = nullptr;
-    auto nextdir = strtok ((char*)pathname, "/", &tokstate );
+    char* component = strtok(pathbuf, "/", &tokstate);
 
-    // look up children if not filled
-    if(rootentry->children == nullptr)
-    {
-        rootentry = rootentry->node->lookup(rootentry->node, rootentry);
-    }
+    while (component != nullptr){
+        // ensure children are loaded (bug 10: lookup populates children)
+        if (current->children == nullptr && current->node != nullptr && current->node->lookup != nullptr)
+            current->node->lookup(current->node, current);
 
-    if(rootentry->children == nullptr)
-    {
-        file->flags =1;
-        return file;
-    }
-
-    // let's just loop through the folder first
-    printf("looking for: ");
-    for(int i = 0; i < 5; i++)
-        kterm_put(nextdir[i]);
-    kterm_put('\n');
-    auto* child = rootentry->children;
-    while(child->next != nullptr){
-        auto* directory = (DirectoryNode*)child->data;
-
-        for(int i = 0; i < 11 ; i++)
-            kterm_put(directory->name[i]);
-        kterm_put('\n');
-
-        if( directory->compare(directory, directory->name, nextdir) == 0){
-            nextdir = strtok(nullptr, "/", &tokstate);
-            printf("Found dir!\n");
-            if(nextdir == NULL){
-                file->root = directory->node;
-                file->flags =0;
-                file->read = FAT::Read;
-                return file;
+        // bug 1 fix: walk ALL entries, including the last one
+        DirectoryNode* found = nullptr;
+        for (List* child = current->children; child != nullptr; child = child->next){
+            auto* entry = (DirectoryNode*)child->data;
+            // bug 9 fix: proper 8.3-aware comparison
+            if (name_matches(entry->name, component)){
+                found = entry;
+                break;
             }
-            printf("continue searching next directory!\n");
-            if(directory->children == nullptr)
-                directory->node->lookup(directory->node, directory);
-
-
-            child = directory->children;
-
-        }else{
-            child = child->next;
         }
+
+        if (found == nullptr)
+            return nullptr; // bug 5 fix: fail cleanly
+
+        current = found;
+        component = strtok(nullptr, "/", &tokstate);
     }
 
-
-
-    file->flags = 1;
+    // allocate and fully initialize the FILE (bugs 3, 6)
+    FILE* file = (FILE*) malloc(sizeof(FILE));
+    file->root = current->node;
+    file->f_pos = 0;
+    file->flags = flags;
+    // bug 3 fix: dispatch through the inode's op, not a hardcoded FAT call
+    file->read = current->node->read;
+    file->write = current->node->write;
     return file;
 }
 

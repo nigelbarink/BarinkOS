@@ -76,8 +76,11 @@ extern "C" void kernel ()
 
 #define VFS_EXAMPLE
 #ifdef VFS_EXAMPLE
-    auto fontFile = VirtualFileSystem::open("/FONT    PSF", 0);
-    printf("Size of font file: %d bytes\n", fontFile->root->size); // COOL This Works like a charm
+    auto fontFile = VirtualFileSystem::open("/FONT.PSF", 0);
+    if (fontFile != nullptr && fontFile->root != nullptr)
+        printf("Size of font file: %d bytes\n", fontFile->root->size);
+    else
+        printf("FONT.PSF not found!\n");
 
 #endif
 

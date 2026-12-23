@@ -41,6 +41,8 @@ FS_SUPER* FAT::Mount(filesystem *fs, const char* name , vfsmount *mnt)
     root->children = nullptr;
     node->internal = (void*)FAT::GetSectorOfRootDirectory(bpb); //sector number;
     node->lookup = FAT::Lookup;
+    node->read = FAT::Read;
+    node->write = FAT::Write;
     root->name = (char*) name;
     root->node = node;
     root->parent = nullptr;
@@ -109,7 +111,17 @@ DirectoryNode* FAT::Lookup (inode* currentDir , DirectoryNode*  dir)
 {
 
     uint16_t data[256];
-    ATAPIO::Read(ATAPIO_PORT::Primary, DEVICE_DRIVE::MASTER, partition_lba_start() + (int)currentDir->internal , data);
+    // bug 11 fix: root stores a sector number; subdirs store a cluster -> convert
+    uint32_t sector;
+    if (dir->parent == nullptr){
+        sector = (uint32_t)currentDir->internal; // root: sector number
+    } else {
+        auto* bpb = GetBiosParameterBlock();
+        int root_dir_sectors = RootDirSize(bpb);
+        int first_data_sector = bpb->RsvdSecCnt + (bpb->NumFATs * bpb->FATSz16) + root_dir_sectors;
+        sector = ((uint32_t)currentDir->internal - 2) * bpb->SecPerClus + first_data_sector;
+    }
+    ATAPIO::Read(ATAPIO_PORT::Primary, DEVICE_DRIVE::MASTER, partition_lba_start() + sector, data);
 
     List* lastAdded = nullptr;
     auto* directory = (DIR*)data;
