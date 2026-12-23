@@ -28,24 +28,29 @@ extern "C" void prekernelSetup  ( unsigned long magic, multiboot_info_t* mbi)
         */
         if (CHECK_FLAG(mbi->flags, 6))
         {
+                // mmap_addr is a physical address; convert to virtual before dereferencing
+                uint32_t mmap_addr = PADDR_TO_VADDR(mbi->mmap_addr);
+                uint32_t mmap_end  = mmap_addr + mbi->mmap_length;
 
-                // Calculate total memory size 
+                // Calculate total available memory size (only usable RAM)
                 uint32_t RAM_size = 0;
                 for(
-                        multiboot_memory_map_t* mmap = (multiboot_memory_map_t*) mbi->mmap_addr;
-                         (unsigned long)mmap < mbi->mmap_addr + mbi->mmap_length;
-                          mmap += mmap->size +sizeof(mmap->size)
+                        multiboot_memory_map_t* mmap = (multiboot_memory_map_t*) mmap_addr;
+                         (uint32_t)mmap < mmap_end;
+                          mmap = (multiboot_memory_map_t*)((uint32_t)mmap + mmap->size + sizeof(mmap->size))
                 ){
-                        RAM_size += mmap->len;
+                        if (mmap->type == MULTIBOOT_MEMORY_AVAILABLE)
+                                RAM_size += mmap->len;
                 }
-                
-                // Call SetupPhysicalMemoryManager at its physical address 
-                SetupPhysicalMemoryManager ( (uint32_t)VADDR_TO_PADDR(&kernel_end), RAM_size);
-                
+
+                // Place the PMM bitmap at a fixed low physical address (2 MiB),
+                // within the identity-mapped first 4 MiB and above the kernel image.
+                SetupPhysicalMemoryManager ( 0x200000, RAM_size);
+
                 for(
-                        multiboot_memory_map_t* mmap = (multiboot_memory_map_t*) mbi->mmap_addr;
-                         (unsigned long)mmap < mbi->mmap_addr + mbi->mmap_length;
-                          mmap += mmap->size +sizeof(mmap->size)
+                        multiboot_memory_map_t* mmap = (multiboot_memory_map_t*) mmap_addr;
+                         (uint32_t)mmap < mmap_end;
+                          mmap = (multiboot_memory_map_t*)((uint32_t)mmap + mmap->size + sizeof(mmap->size))
                 ){
 
                         if(mmap->type == MULTIBOOT_MEMORY_AVAILABLE)
@@ -53,7 +58,7 @@ extern "C" void prekernelSetup  ( unsigned long magic, multiboot_info_t* mbi)
                         if(mmap->type == MULTIBOOT_MEMORY_ACPI_RECLAIMABLE)
                                 allocate_region(mmap->addr, mmap->len);
                                 // memory map
-                                Immediate_Map(mmap->addr , mmap->addr);
+                                //Immediate_Map(mmap->addr , mmap->addr);
                         if(mmap->type == MULTIBOOT_MEMORY_RESERVED)
                                 allocate_region(mmap->addr, mmap->len);
                         if(mmap->type == MULTIBOOT_MEMORY_NVS)
