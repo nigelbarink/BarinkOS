@@ -8,6 +8,15 @@
 #include "../../../../CoreLib/ctype.h"
 #include "../../../../CoreLib/Memory.h"
 #include <CoreLib/Memory.h>
+
+// LBA of the first FAT16 partition (read from the MBR at runtime)
+static uint32_t partition_lba_start(){
+    MBR* mbr = GetPartitions(false);
+    for (int i = 0; i < 4; i++)
+        if (mbr->TableEntries[i].PartitionType == 0x06)
+            return mbr->TableEntries[i].LBA_partition_start;
+    return 0;
+}
 #include <CoreLib/ctype.h>
 
 // exposed driver API
@@ -77,7 +86,7 @@ int FAT::Read(FILE* file, void* buffer , unsigned int length)
     unsigned int first_data_sector = bpb->RsvdSecCnt + (bpb->NumFATs * fat_size) + root_dir_sector;
     unsigned int file_data_sector = ((cluster - 2) * bpb->SecPerClus) + first_data_sector;
 
-    ATAPIO::Read(ATAPIO_PORT::Primary, DEVICE_DRIVE::MASTER, file_data_sector, (uint16_t*)buffer);
+    ATAPIO::Read(ATAPIO_PORT::Primary, DEVICE_DRIVE::MASTER, partition_lba_start() + file_data_sector, (uint16_t*)buffer);
 
     return 0;
 }
@@ -100,7 +109,7 @@ DirectoryNode* FAT::Lookup (inode* currentDir , DirectoryNode*  dir)
 {
 
     uint16_t data[256];
-    ATAPIO::Read(ATAPIO_PORT::Primary, DEVICE_DRIVE::MASTER, (int)currentDir->internal , data);
+    ATAPIO::Read(ATAPIO_PORT::Primary, DEVICE_DRIVE::MASTER, partition_lba_start() + (int)currentDir->internal , data);
 
     List* lastAdded = nullptr;
     auto* directory = (DIR*)data;
@@ -233,7 +242,7 @@ uint16_t FAT::GetFATEntry (BiosParameterBlock* bpb, unsigned int cluster){
     // SectorNumber = (FATNumber * FATSz) + ThisFATSecNum
 
     uint16_t buff[bpb->BytsPerSec];
-    ATAPIO::Read(ATAPIO_PORT::Primary, DEVICE_DRIVE::MASTER, thisFATSecNum, buff );
+    ATAPIO::Read(ATAPIO_PORT::Primary, DEVICE_DRIVE::MASTER, partition_lba_start() + thisFATSecNum, buff );
     int thisFATEntOffset = FATOffset % bpb->BytsPerSec; // offset  for the entry in the sector containing the entry for the cluster
     uint16_t ClusterEntryValue = 0;
     // Get the FATEntry
@@ -298,7 +307,7 @@ void FAT::OpenSubdir(DIR* directory, BiosParameterBlock* bpb ){
     unsigned int first_directory_sector = ((cluster - 2) * bpb->SecPerClus) + first_data_sector;
     printf("Directory first sector 0x%x\n" , first_directory_sector);
     uint16_t data[256];
-    ATAPIO::Read(ATAPIO_PORT::Primary, DEVICE_DRIVE::MASTER, first_directory_sector, data);
+    ATAPIO::Read(ATAPIO_PORT::Primary, DEVICE_DRIVE::MASTER, partition_lba_start() + first_directory_sector, data);
 
     auto* directoryContents = (DIR*) data;
     for(int i = 0; i < sizeof(data) / sizeof(DIR); i++){
@@ -343,7 +352,7 @@ void FAT::ReadFileContents(DIR* fileEntry , BiosParameterBlock* bpb){
     unsigned int file_data_sector = ((cluster -2) * bpb->SecPerClus) + first_data_sector;
     printf("FAT entry = %x\n", FATEntry);
     uint16_t data[256];
-    ATAPIO::Read(ATAPIO_PORT::Primary, DEVICE_DRIVE::MASTER, file_data_sector, data);
+    ATAPIO::Read(ATAPIO_PORT::Primary, DEVICE_DRIVE::MASTER, partition_lba_start() + file_data_sector, data);
 
     for (unsigned short n : data)
     {
@@ -365,7 +374,7 @@ void FAT::ListRootDirectoryContents(BiosParameterBlock* bpb){
     int first_root_dir_sector = first_data_sector - root_dir_sectors;
     //int first_sector_of_cluster = ((cluster - 2) * bpb->SecPerClus) + first_data_sector;
     uint16_t data[256];
-    ATAPIO::Read(ATAPIO_PORT::Primary, DEVICE_DRIVE::MASTER, first_root_dir_sector, data);
+    ATAPIO::Read(ATAPIO_PORT::Primary, DEVICE_DRIVE::MASTER, partition_lba_start() + first_root_dir_sector, data);
 
     auto* RootDirectory = (DIR*)data;
     for(int i = 0; i < sizeof(data) / sizeof (DIR); i++)
