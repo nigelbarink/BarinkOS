@@ -98,20 +98,17 @@ extern "C" void startSuperVisorTerminal()
             }
             if(strncmp("VGA", command, characterCount) == 0){
                 printf("================ VGA DEMO ===============\n");
-                multiboot_info_t* mbi = (multiboot_info_t*)((uint32_t)PADDR_TO_VADDR(g_mbi_phys));
-                initVBEDevice(mbi);
-                if (VbeModeInfo == nullptr || VbeModeInfo->framebuffer == 0){
-                    printf("No VBE framebuffer available!\n");
+                if (!setVBEMode(1024, 768, 32)){
+                    printf("Failed to set VBE mode!\n");
                 } else {
-                    // map the framebuffer into virtual memory
-                    uint32_t fb = VbeModeInfo->framebuffer;
-                    uint32_t fb_pages = (VbeModeInfo->pitch * VbeModeInfo->height + 4095) / 4096;
+                    uint32_t fb = g_fb_addr;
+                    uint32_t fb_pages = (g_fb_pitch * g_fb_height + 4095) / 4096;
                     for (uint32_t p = 0; p < fb_pages; p++)
                         Immediate_Map((uint32_t)PADDR_TO_VADDR(fb + p * 4096), fb + p * 4096);
                     printf("Framebuffer at 0x%x (%dx%dx%d)\n", fb,
-                           VbeModeInfo->width, VbeModeInfo->height, VbeModeInfo->bpp);
+                           g_fb_width, g_fb_height, g_fb_bpp);
                     // draw a colourful demo: border, diagonal lines, rectangles
-                    int w = VbeModeInfo->width, h = VbeModeInfo->height;
+                    int w = g_fb_width, h = g_fb_height;
                     drawRect(0, 0, w, h, 0x00203040);
                     drawRect(10, 10, w - 20, h - 20, 0x00000000);
                     for (int x = 0; x < w; x += 16)

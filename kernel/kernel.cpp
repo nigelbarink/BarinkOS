@@ -16,6 +16,10 @@
 #include "storage/filesystems/FAT/FAT.h"
 #include "acpi/acpi.h"
 #include "memory/VirtualMemoryManager.h"
+#include "drivers/vga/vesa.h"
+#include "prekernel/multiboot.h"
+#include "prekernel/bootstructure.h"
+extern uint32_t g_mbi_phys;
 #include "klog.h"
 
 
@@ -74,7 +78,25 @@ extern "C" void kernel ()
     auto fontFile = VirtualFileSystem::open("/FONT    PSF", 0);
     printf("Size of font file: %d bytes\n", fontFile->root->size); // COOL This Works like a charm
 
+#endif
 
+#ifdef VGA_AUTOTEST
+    {
+        if (setVBEMode(1024, 768, 32)){
+            uint32_t fb_pages = (g_fb_pitch * g_fb_height + 4095) / 4096;
+            for (uint32_t p = 0; p < fb_pages; p++)
+                Immediate_Map((uint32_t)PADDR_TO_VADDR(g_fb_addr + p * 4096), g_fb_addr + p * 4096);
+            print_info("FB 0x%x %dx%dx%d\n", g_fb_addr, g_fb_width, g_fb_height, g_fb_bpp);
+            int w = g_fb_width, h = g_fb_height;
+            drawRect(0, 0, w, h, 0x00203040);
+            for (int x = 0; x < w; x += 16) drawLine(0, 0, x, h - 1, 0x00FF0000 + (x % 0xFF));
+            for (int y = 0; y < h; y += 16) drawLine(0, 0, w - 1, y, 0x0000FF00 + (y % 0xFF));
+            drawRect(w/2 - 100, h/2 - 50, 200, 100, 0x00FFFF00);
+            print_info("VGA demo drawn\n");
+        } else {
+            print_err("setVBEMode failed\n");
+        }
+    }
 #endif
 
 #ifdef USERMODE_RELEASE

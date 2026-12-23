@@ -1,23 +1,61 @@
 #include "vesa.h"
+#include "VBE.h"
+#include "../../memory/PhysicalMemoryManager.h"
+#include "../../io/io.h"
 VbeInfoBlock* vbeInfo;
 vbe_mode_info_structure* VbeModeInfo;
+
+// Framebuffer info after setVBEMode()
+uint32_t g_fb_addr = 0;
+uint32_t g_fb_pitch = 0;
+uint16_t g_fb_width = 0;
+uint16_t g_fb_height = 0;
+uint8_t  g_fb_bpp = 0;
+
+// Set a linear graphics mode via the Bochs/QEMU BGA registers
+// NOTE: this repo's outw() takes (value, port), unlike standard outw(port, value)
+static inline void bga_write(uint16_t index, uint16_t value){
+    outw(index, VBE_DISPI_IOPORT_INDEX);
+    outw(value, VBE_DISPI_IOPORT_DATA);
+}
+static inline uint16_t bga_read(uint16_t index){
+    outw(index, VBE_DISPI_IOPORT_INDEX);
+    return inw(VBE_DISPI_IOPORT_DATA);
+}
+
+bool setVBEMode(uint16_t width, uint16_t height, uint8_t bpp){
+    bga_write(VBE_DISPI_INDEX_XRES, width);
+    bga_write(VBE_DISPI_INDEX_YRES, height);
+    bga_write(VBE_DISPI_INDEX_BPP, bpp);
+    bga_write(VBE_DISPI_INDEX_ENABLE, 0x01 | 0x40); // enable + linear framebuffer
+
+    // read back
+    g_fb_width = bga_read(VBE_DISPI_INDEX_XRES);
+    g_fb_height = bga_read(VBE_DISPI_INDEX_YRES);
+    g_fb_bpp = bga_read(VBE_DISPI_INDEX_BPP);
+    g_fb_pitch = g_fb_width * (g_fb_bpp / 8);
+    g_fb_addr = 0xE0000000; // QEMU BGA framebuffer is at this physical address
+
+    print_dbg("BGA readback: %dx%d %dbpp\n", g_fb_width, g_fb_height, g_fb_bpp);
+    return g_fb_width == width && g_fb_height == height && g_fb_bpp == bpp;
+}
 
 void initVBEDevice(multiboot_info_t* mbt){
     print_dbg("initVBEDevice");
 
-    vbeInfo = (VbeInfoBlock*) mbt->vbe_control_info;
+    // vbe info pointers are physical addresses in multiboot v1
+    vbeInfo = (VbeInfoBlock*) PADDR_TO_VADDR(mbt->vbe_control_info);
     print_dbg("Signature: %s, V0x%x\n", vbeInfo->VbeSignature, vbeInfo->VbeVersion);
 
-    VbeModeInfo = (vbe_mode_info_structure*) mbt->vbe_mode_info;
+    VbeModeInfo = (vbe_mode_info_structure*) PADDR_TO_VADDR(mbt->vbe_mode_info);
 
     print_dbg("VESA video mode info: Width: %d Height: %d BPP: %d\n", VbeModeInfo->width, VbeModeInfo->height , VbeModeInfo->bpp);
     print_dbg("VideoMemory Location: 0x%x \n", VbeModeInfo->framebuffer );
 }
 
 void putPixel( int x, int y , uint32_t colour){
-   // print_dbg("putPixel x: %d, y: %d\n", x, y);
-                    ///fb + mbt->framebuffer_pitch * y + 4 * x ,NOTE: this calculation is very important 
-    *(uint32_t*) (  VbeModeInfo->framebuffer + VbeModeInfo->pitch * y + 4  * x ) = colour;
+    if (g_fb_addr == 0) return;
+    *(uint32_t*) ( (uint32_t)PADDR_TO_VADDR(g_fb_addr) + g_fb_pitch * y + 4 * x ) = colour;
 }
 void drawLine(int x1, int y1, int x2, int y2, uint32_t colour ){
     print_dbg("drawline\n");

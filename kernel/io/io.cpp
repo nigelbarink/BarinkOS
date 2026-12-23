@@ -4,9 +4,10 @@ unsigned char inb_p(unsigned short ){
         // TODO: implement me!
         return 0;
 }
-unsigned short inw(unsigned short ){
-// TODO: implement me!
-        return 0;
+unsigned short inw(unsigned short port){
+        unsigned short data;
+        asm volatile ("inw %w1, %0": "=a" (data): "d" (port));
+        return data;
 }
 unsigned short inw_p(unsigned short ){
 // TODO: implement me!
@@ -26,8 +27,8 @@ unsigned int inl_p(unsigned short ){
 void b_p(unsigned char , unsigned short ){
 
 }
-void outw(unsigned short , unsigned short ){
-
+void outw(unsigned short value, unsigned short port){
+        asm volatile ("outw %0, %w1" :: "a" (value), "d" (port));
 }
 void outw_p(unsigned short , unsigned short ){
 

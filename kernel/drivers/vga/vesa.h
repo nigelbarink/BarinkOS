@@ -64,3 +64,11 @@ void blueDiagnalLineTest(multiboot_info_t* mbt);
 void putPixel( int x, int y , uint32_t colour);
 void drawLine(int x1, int y1, int x2, int y2, uint32_t colour );
 void drawRect ( int x, int y, int width, int height, uint32_t colour );
+
+// Set a linear graphics mode via the BGA registers; fills the g_fb_* globals
+bool setVBEMode(uint16_t width, uint16_t height, uint8_t bpp);
+extern uint32_t g_fb_addr;
+extern uint32_t g_fb_pitch;
+extern uint16_t g_fb_width;
+extern uint16_t g_fb_height;
+extern uint8_t  g_fb_bpp;
