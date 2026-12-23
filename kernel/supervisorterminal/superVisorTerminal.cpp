@@ -5,6 +5,7 @@
 #include "../drivers/vga/vesa.h"
 #include "../memory/VirtualMemoryManager.h"
 #include "../prekernel/bootstructure.h"
+#include "../storage/vfs/vfs.h"
 
 extern BootInfoBlock* BIB;
 extern uint32_t g_mbi_phys;
@@ -81,15 +82,55 @@ extern "C" void startSuperVisorTerminal()
             }
             if(strncmp("LIST", command, 4) == 0)
             {
-
-                // slice off the command part
-                char args[characterCount - 4];
-                for(int i = 5 ; i < characterCount; i++) {
-                    args[i] = command[i];
+                // LIST or LIST <path> — resolve and print children
+                char path[64] = "/";
+                if (characterCount > 5){
+                    int j = 0;
+                    for (int i = 5; i < characterCount && j < 63; i++)
+                        path[j++] = command[i];
+                    path[j] = 0;
                 }
-
-                printf("=============== DIRECTORY LISTING =================\n");
-                printf("Path to show %s\n", args);
+                printf("=============== DIRECTORY LISTING: %s ===============\n", path);
+                DirectoryNode* dir = VirtualFileSystem::resolve(path);
+                if (dir == nullptr){
+                    printf("path not found: %s\n", path);
+                } else {
+                    if (dir->children == nullptr && dir->node != nullptr && dir->node->lookup != nullptr)
+                        dir->node->lookup(dir->node, dir);
+                    int count = 0;
+                    for (List* c = dir->children; c != nullptr; c = c->next){
+                        auto* e = (DirectoryNode*)c->data;
+                        printf("  ");
+                        for (int k = 0; k < 11; k++) kterm_put(e->name[k]);
+                        printf("  %d bytes\n", e->node ? e->node->size : 0);
+                        count++;
+                    }
+                    printf("(%d entries)\n", count);
+                }
+            }
+            if(strncmp("CAT", command, 3) == 0)
+            {
+                // CAT <path> — open, read, print
+                char path[64] = "";
+                if (characterCount > 4){
+                    int j = 0;
+                    for (int i = 4; i < characterCount && j < 63; i++)
+                        path[j++] = command[i];
+                    path[j] = 0;
+                }
+                // strip leading space
+                char* p = path;
+                while (*p == ' ') p++;
+                FILE* f = VirtualFileSystem::open(p, 0);
+                if (f == nullptr){
+                    printf("cannot open %s\n", p);
+                } else {
+                    static char buf[4096];
+                    int n = VirtualFileSystem::read(f, buf, sizeof(buf) - 1);
+                    buf[n > 0 ? n : 0] = 0;
+                    printf("%s\n", buf);
+                    VirtualFileSystem::close(f);
+                }
             }
 
             if(strncmp("DEVICES", command, characterCount) == 0){

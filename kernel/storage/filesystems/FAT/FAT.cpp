@@ -11,7 +11,9 @@
 
 // LBA of the first FAT16 partition (read from the MBR at runtime)
 static uint32_t partition_lba_start(){
-    MBR* mbr = GetPartitions(false);
+    static MBR* mbr = nullptr; // static: read MBR only once (heap is tiny)
+    if (mbr == nullptr)
+        mbr = GetPartitions(false);
     for (int i = 0; i < 4; i++)
         if (mbr->TableEntries[i].PartitionType == 0x06)
             return mbr->TableEntries[i].LBA_partition_start;
@@ -65,32 +67,48 @@ FILE FAT::Open(char* filename){
 }
 int FAT::Read(FILE* file, void* buffer , unsigned int length)
 {
-
-    if(file == nullptr)
-    {
-        printf("NO FILE!!\n");
+    if(file == nullptr || file->root == nullptr)
         return -1;
-    }
+
     inode* node = file->root;
-
-    if(node== nullptr)
-    {
-        printf("No INODE!\n");
-        return -1;
-    }
-
-    int cluster = (int)node->internal;
     auto* bpb = FAT::GetBiosParameterBlock();
 
-    unsigned int FAT_entry = FAT::GetFATEntry(bpb, cluster);
     unsigned int root_dir_sector = FAT::RootDirSize(bpb);
     unsigned int fat_size = bpb->FATSz16;
     unsigned int first_data_sector = bpb->RsvdSecCnt + (bpb->NumFATs * fat_size) + root_dir_sector;
-    unsigned int file_data_sector = ((cluster - 2) * bpb->SecPerClus) + first_data_sector;
+    unsigned int cluster_bytes = bpb->SecPerClus * bpb->BytsPerSec;
 
-    ATAPIO::Read(ATAPIO_PORT::Primary, DEVICE_DRIVE::MASTER, partition_lba_start() + file_data_sector, (uint16_t*)buffer);
+    // cap length at remaining file size
+    if (file->f_pos >= node->size)
+        return 0;
+    if (file->f_pos + length > node->size)
+        length = node->size - file->f_pos;
 
-    return 0;
+    // walk the FAT chain to the cluster containing f_pos
+    unsigned int cluster = (unsigned int)node->internal;
+    unsigned int cluster_index = file->f_pos / cluster_bytes;
+    for (unsigned int i = 0; i < cluster_index; i++){
+        cluster = FAT::GetFATEntry(bpb, cluster);
+        if (cluster >= FAT::EOF) return 0; // chain ended early
+    }
+
+    // read sector-by-sector starting at the one containing f_pos
+    static uint16_t sector_buf[256];
+    unsigned int first_sector = ((cluster - 2) * bpb->SecPerClus) + first_data_sector;
+    unsigned int sector_in_cluster = (file->f_pos % cluster_bytes) / bpb->BytsPerSec;
+    unsigned int offset_in_sector  = file->f_pos % bpb->BytsPerSec;
+
+    unsigned int copied = 0;
+    for (unsigned int s = sector_in_cluster; s < bpb->SecPerClus && copied < length; s++){
+        ATAPIO::Read(ATAPIO_PORT::Primary, DEVICE_DRIVE::MASTER,
+                     partition_lba_start() + first_sector + s, sector_buf);
+        unsigned int avail = bpb->BytsPerSec - (s == sector_in_cluster ? offset_in_sector : 0);
+        unsigned int n = (length - copied < avail) ? length - copied : avail;
+        memcpy((char*)buffer + copied,
+               (char*)sector_buf + (s == sector_in_cluster ? offset_in_sector : 0), n);
+        copied += n;
+    }
+    return copied;
 }
 
 int FAT::Write(FILE* file, const void* buffer, unsigned int length)
@@ -213,7 +231,9 @@ FAT_TYPE FAT::DetermineFATType(BiosParameterBlock* bpb){
     }
 };
 BiosParameterBlock* FAT::GetBiosParameterBlock(bool DEBUG  ){
-    BiosParameterBlock* bpb = (BiosParameterBlock*) malloc(sizeof(BiosParameterBlock));
+    static BiosParameterBlock* bpb = nullptr; // static: BPB never changes after mount
+    if (bpb == nullptr)
+        bpb = (BiosParameterBlock*) malloc(sizeof(BiosParameterBlock));
     // Find the first FAT16 partition in the MBR and read the BPB from its start LBA
     MBR* mbr = GetPartitions(false);
     uint32_t StartAddress = 0;

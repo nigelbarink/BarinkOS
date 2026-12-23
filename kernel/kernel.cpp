@@ -82,6 +82,7 @@ extern "C" void kernel ()
     else
         printf("FONT.PSF not found!\n");
 
+
 #endif
 
 

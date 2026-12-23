@@ -2,6 +2,8 @@
 #include <stdint-gcc.h>
 #include "../../klog.h"
 #include "../../memory/KernelHeap.h"
+// free() lives in KernelHeap
+
 #include "../ata pio/ATAPIO.h"
 #include "../partitiontables/mbr/MasterBootRecord.h"
 #include "../filesystems/FAT/FAT.h"
@@ -83,65 +85,72 @@ static bool name_matches(const char* disk_name, const char* component){
     return true;
 }
 
-FILE* VirtualFileSystem::open(const char* pathname, int flags){
+DirectoryNode* VirtualFileSystem::resolve(const char* pathname){
     if (rootfs == nullptr || rootfs->root == nullptr)
         return nullptr;
+    if (pathname == nullptr || pathname[0] == 0 || (pathname[0] == '/' && pathname[1] == 0))
+        return rootfs->root; // "/" or empty resolves to root
 
-    // copy the path into a mutable buffer (strtok mutates its input — bug 7)
+    // copy the path into a mutable buffer (strtok mutates its input)
     char pathbuf[256];
     int pi = 0;
     for (; pathname[pi] != 0 && pi < 255; pi++) pathbuf[pi] = pathname[pi];
     pathbuf[pi] = 0;
 
-    // walk components: start at root dentry
     DirectoryNode* current = rootfs->root;
     char* tokstate = nullptr;
     char* component = strtok(pathbuf, "/", &tokstate);
 
     while (component != nullptr){
-        // ensure children are loaded (bug 10: lookup populates children)
         if (current->children == nullptr && current->node != nullptr && current->node->lookup != nullptr)
             current->node->lookup(current->node, current);
 
-        // bug 1 fix: walk ALL entries, including the last one
         DirectoryNode* found = nullptr;
         for (List* child = current->children; child != nullptr; child = child->next){
             auto* entry = (DirectoryNode*)child->data;
-            // bug 9 fix: proper 8.3-aware comparison
             if (name_matches(entry->name, component)){
                 found = entry;
                 break;
             }
         }
-
         if (found == nullptr)
-            return nullptr; // bug 5 fix: fail cleanly
-
+            return nullptr;
         current = found;
         component = strtok(nullptr, "/", &tokstate);
     }
+    return current;
+}
 
-    // allocate and fully initialize the FILE (bugs 3, 6)
+FILE* VirtualFileSystem::open(const char* pathname, int flags){
+    DirectoryNode* node = resolve(pathname);
+    if (node == nullptr || node->node == nullptr)
+        return nullptr;
+
     FILE* file = (FILE*) malloc(sizeof(FILE));
-    file->root = current->node;
+    file->root = node->node;
     file->f_pos = 0;
     file->flags = flags;
-    // bug 3 fix: dispatch through the inode's op, not a hardcoded FAT call
-    file->read = current->node->read;
-    file->write = current->node->write;
+    file->read = node->node->read;
+    file->write = node->node->write;
     return file;
 }
 
 int VirtualFileSystem::close (struct FILE* file){
-    // 1. release the file descriptor
+    if (file == nullptr) return -1;
+    free(file);
+    return 0;
 }
 int VirtualFileSystem::write(struct FILE* file, const void* buf, unsigned int len){
-    // 1. Write len bytes from buf to the opened file.
-    // 2. return written size or error code if an error occurs
+    if (file == nullptr || file->write == nullptr) return -1;
+    int written = file->write(file, buf, len);
+    if (written > 0) file->f_pos += written;
+    return written;
 }
 int VirtualFileSystem::read (struct FILE*  file, void* buf, unsigned int len){
-    // 1. read min(len, readable file data size) bytes ro buf from the opened file.
-    // 2. return read size or error code if an error occurs
+    if (file == nullptr || file->read == nullptr) return -1;
+    int n = file->read(file, buf, len);
+    if (n > 0) file->f_pos += n;
+    return n;
 }
 
 /*
