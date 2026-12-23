@@ -17,5 +17,12 @@ to do on a more in depth level.
 [ ] Remove merged feature branches \
 [ ] Merge sandboxKernelDev with dev \
 [x] Remove sandboxKernelDev branch \
-[ ] Implement proper virtual filesystem 
+[ ] Implement proper virtual filesystem
+
+## Memory management (branch: heap-growth)
+[ ] Task 1: Growable heap — add extendHeap(), call from malloc when no block fits,
+      map new pages at heap_end via PMM + Immediate_Map. Test: malloc 100x4KiB
+[ ] Task 2: Contiguous PMM allocation — allocate_blocks(count) scans bitmap for
+      N consecutive free bits; free_blocks(addr, count). Test: 8 contiguous pages
+[ ] Task 3: Refactor initHeap to use the growable heap (single page + on-demand growth) 
 
