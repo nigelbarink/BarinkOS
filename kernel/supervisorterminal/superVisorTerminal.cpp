@@ -2,6 +2,12 @@
 #include "../storage/ata pio/ATAPIO.h"
 #include "../storage/partitiontables/mbr/MasterBootRecord.h"
 #include "../storage/filesystems/FAT/FAT.h"
+#include "../drivers/vga/vesa.h"
+#include "../memory/VirtualMemoryManager.h"
+#include "../prekernel/bootstructure.h"
+
+extern BootInfoBlock* BIB;
+extern uint32_t g_mbi_phys;
 
 bool isRunning = true;
 extern "C" void startSuperVisorTerminal()
@@ -89,6 +95,32 @@ extern "C" void startSuperVisorTerminal()
             if(strncmp("DEVICES", command, characterCount) == 0){
                 printf("================ CONNECTED DEVICES ===============\n");
 
+            }
+            if(strncmp("VGA", command, characterCount) == 0){
+                printf("================ VGA DEMO ===============\n");
+                multiboot_info_t* mbi = (multiboot_info_t*)((uint32_t)PADDR_TO_VADDR(g_mbi_phys));
+                initVBEDevice(mbi);
+                if (VbeModeInfo == nullptr || VbeModeInfo->framebuffer == 0){
+                    printf("No VBE framebuffer available!\n");
+                } else {
+                    // map the framebuffer into virtual memory
+                    uint32_t fb = VbeModeInfo->framebuffer;
+                    uint32_t fb_pages = (VbeModeInfo->pitch * VbeModeInfo->height + 4095) / 4096;
+                    for (uint32_t p = 0; p < fb_pages; p++)
+                        Immediate_Map((uint32_t)PADDR_TO_VADDR(fb + p * 4096), fb + p * 4096);
+                    printf("Framebuffer at 0x%x (%dx%dx%d)\n", fb,
+                           VbeModeInfo->width, VbeModeInfo->height, VbeModeInfo->bpp);
+                    // draw a colourful demo: border, diagonal lines, rectangles
+                    int w = VbeModeInfo->width, h = VbeModeInfo->height;
+                    drawRect(0, 0, w, h, 0x00203040);
+                    drawRect(10, 10, w - 20, h - 20, 0x00000000);
+                    for (int x = 0; x < w; x += 16)
+                        drawLine(0, 0, x, h - 1, 0x00FF0000 + (x % 0xFF));
+                    for (int y = 0; y < h; y += 16)
+                        drawLine(0, 0, w - 1, y, 0x0000FF00 + (y % 0xFF));
+                    drawRect(w/2 - 100, h/2 - 50, 200, 100, 0x00FFFF00);
+                    printf("Done! Look at the VGA display.\n");
+                }
             }
 
 

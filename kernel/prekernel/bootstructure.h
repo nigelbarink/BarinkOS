@@ -27,4 +27,6 @@ struct BootInfoBlock {
 
     bool EnabledVBE;
 
+    uint32_t multiboot_info_addr; // physical address of multiboot_info_t
+
 };

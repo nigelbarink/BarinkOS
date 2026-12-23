@@ -36,7 +36,8 @@ OFILES = $(OBJ_DIR)/boot.o	\
 		 $(OBJ_DIR)/acpi.o \
 		 $(OBJ_DIR)/fat.o \
 		 $(OBJ_DIR)/serial.o \
-		 $(OBJ_DIR)/klog.o
+		 $(OBJ_DIR)/klog.o \
+		 $(OBJ_DIR)/vesa.o
 
 OBJ_LINK_LIST = $(CRTI_OBJ) $(CRTBEGIN_OBJ) $(OFILES) $(CRTEND_OBJ) $(CRTN_OBJ)  
 INTERNAL_OBJS = $(CRTI_OBJ) $(OFILES) $(CRTN_OBJ)
@@ -89,6 +90,9 @@ $(OBJ_DIR)/rsdp.o:
 
 $(OBJ_DIR)/acpi.o:
 	$(CPP) -c acpi/acpi.cpp -o $(OBJ_DIR)/acpi.o $(CFLAGS) -fno-exceptions -fno-rtti
+
+$(OBJ_DIR)/vesa.o:
+	$(CPP) -c drivers/vga/vesa.cpp -o $(OBJ_DIR)/vesa.o $(CFLAGS) -fno-exceptions -fno-rtti
 
 $(OBJ_DIR)/pit.o:
 	$(CPP) -c drivers/pit/pit.cpp  -o $(OBJ_DIR)/pit.o $(CFLAGS) -fno-exceptions -fno-rtti

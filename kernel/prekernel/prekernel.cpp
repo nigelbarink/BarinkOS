@@ -9,6 +9,7 @@
 #define VADDR_TO_PADDR(vaddr) (vaddr - 0xC0000000)
 #define PADDR_TO_VADDR(paddr) (paddr + 0xC0000000)
 BootInfoBlock* BIB;
+uint32_t g_mbi_phys = 0; // physical address of multiboot_info_t
 
 extern "C" void prekernelSetup  ( unsigned long magic, multiboot_info_t* mbi) 
 {
@@ -22,6 +23,7 @@ extern "C" void prekernelSetup  ( unsigned long magic, multiboot_info_t* mbi)
         }
 
         mbi = PADDR_TO_VADDR(mbi);
+        g_mbi_phys = (uint32_t)mbi - 0xC0000000;
         /*
         If we got a memory map from our bootloader we 
         should be parsing it to find out the memory regions available.
@@ -85,6 +87,7 @@ extern "C" void prekernelSetup  ( unsigned long magic, multiboot_info_t* mbi)
 
         // allocate a full block for the other boot info!
         BIB = (BootInfoBlock*) allocate_block();
+        BIB->multiboot_info_addr = g_mbi_phys;
 
         
         /* is boot device valid ? */
