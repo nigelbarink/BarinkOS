@@ -7,6 +7,9 @@
 #include "../bitmap.h"
 
 #define BLOCK_SIZE 4096
+#define PMM_KERNEL_OFFSET 0xC0000000
+#define PADDR_TO_VADDR(paddr) ((void*)((uint32_t)(paddr) + PMM_KERNEL_OFFSET))
+#define VADDR_TO_PADDR(vaddr) ((uint32_t)(vaddr) - PMM_KERNEL_OFFSET)
 
 
 void SetupPhysicalMemoryManager(uint32_t mapAddress, uint32_t memorySize);

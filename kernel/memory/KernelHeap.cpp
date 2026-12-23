@@ -63,11 +63,12 @@ void free(void* addr)
 
 void initHeap()
 {
-    void* HEAP_ADDRESS = allocate_block();
-    printf("0x%x HEAP Paddr\n", HEAP_ADDRESS);
- 
-    Immediate_Map((uint32_t)HEAP_ADDRESS + 0xC0000000, (uint32_t)HEAP_ADDRESS );
-    start = (heap_block*) ((uint32_t)HEAP_ADDRESS + 0xC0000000);
+    // allocate_block() now returns a higher-half virtual address
+    uint32_t HEAP_VADDR = (uint32_t) allocate_block();
+    printf("0x%x HEAP Vaddr\n", HEAP_VADDR);
+
+    Immediate_Map(HEAP_VADDR, VADDR_TO_PADDR(HEAP_VADDR));
+    start = (heap_block*) HEAP_VADDR;
     heap_size = 4096;
 
     printf("Clear heap\n");

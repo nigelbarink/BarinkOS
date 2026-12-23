@@ -2,8 +2,6 @@
 #define IS_ALIGNED(addr, align) !((addr) & ~((align) - 1))
 #define ALIGN(addr, align) (((addr) & ~((align) - 1 )) + (align))
 
-const uint32_t KERNEL_OFFSET = 0xC0000000;
-
 uint32_t* memoryBitMap;
 uint32_t pmmap_size;
 uint32_t max_blocks;
@@ -34,14 +32,20 @@ void SetupPhysicalMemoryManager(uint32_t mapAddress, uint32_t memorySize )
 
     // Set all places in memory as used (0xFF = bit clear = used in this convention)
     memset(memoryBitMap, 0xFF, bitmap_size);
+
+    // Mark the bitmap's own storage as used so it is never handed out (closes #8)
+    int bitmap_start_block = mapAddress >> 12;
+    int bitmap_blocks = (bitmap_size + BLOCK_SIZE - 1) >> 12;
+    for (int i = 0; i < bitmap_blocks; i++)
+        bitmap_unset(memoryBitMap, bitmap_start_block + i);
 }
 
 // NOTE: This can only give blocks of 4kb at a time!
 //         We might at some point want to allocate multiple blocks at once.
 void* allocate_block() {
-    uint8_t blocks_available = max_blocks - used_blocks;
-    // Are there any blocks available?
-    if( blocks_available <= 0)
+    // Free-block count as uint32_t; == 0 means exhausted (closes #9)
+    uint32_t blocks_available = max_blocks - used_blocks;
+    if( blocks_available == 0)
     {
         printf("No blocks available. Blocks Delta: 0x%x\n", blocks_available);
         return 0;
@@ -65,8 +69,8 @@ void* allocate_block() {
     // Increase the used_block count!
     used_blocks++;
     printf("used blocks: 0x%x\n", used_blocks);
-    // return the pointer to the physical address
-    return (void*) (BLOCK_SIZE * free_block_index);
+    // Return the higher-half virtual address of the physical block
+    return PADDR_TO_VADDR(BLOCK_SIZE * free_block_index);
 }
 
 void free_block(void* p) {
@@ -74,8 +78,11 @@ void free_block(void* p) {
     if(p==0) {
         return;
     }
+    // Accept either physical or higher-half virtual pointers
+    uint32_t addr = (uint32_t) p;
+    if (addr >= PMM_KERNEL_OFFSET) addr = VADDR_TO_PADDR(addr);
     // calculate the index into the bitmap
-    int index  = ((uint32_t) p) / BLOCK_SIZE;
+    int index  = addr / BLOCK_SIZE;
     
     // set the block to be free
     bitmap_set(memoryBitMap, index);

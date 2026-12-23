@@ -1,4 +1,5 @@
 #include "VirtualMemoryManager.h"
+#include "PhysicalMemoryManager.h"
 #include "../../CoreLib/Memory.h"
 
 #define ALIGN(addr, align) (((addr) & ~((align) - 1 )) + (align))
@@ -39,13 +40,13 @@ void AllocatePage(uint32_t vaddr)
         } else{
             printf("Mapping a physical page.\n");
             // Map the entry to a physical page
-            page_table[PageTableEntryIndex] = (uint32_t)allocate_block() | 0x3;
+            page_table[PageTableEntryIndex] = VADDR_TO_PADDR(allocate_block()) | 0x3;
         }
 
     } else {
         printf("Mapping a new page directory entry with a page table\n");
         // mark the page table as present and allocate a physical block for it
-        boot_page_directory[PageDirectoryEntryIndex] = (uint32_t)allocate_block() | 0x3;
+        boot_page_directory[PageDirectoryEntryIndex] = VADDR_TO_PADDR(allocate_block()) | 0x3;
    
     }
 
@@ -92,9 +93,9 @@ void Immediate_Map (  uint32_t vaddr, uint32_t paddr)
         // mark the page table as present and allocate a physical block for it
 
         void* new_page_dir = allocate_block();
-         memset(new_page_dir, 0 , 1024 * sizeof (uint32_t));
+        memset(new_page_dir, 0 , 1024 * sizeof (uint32_t));
         printf("New page directory address 0x%x\n", &new_page_dir);
-        boot_page_directory[PageDirectoryEntryIndex] = (uint32_t)new_page_dir | 0x3;
+        boot_page_directory[PageDirectoryEntryIndex] = VADDR_TO_PADDR(new_page_dir) | 0x3;
     }
 
     printf("PDE found at : 0x%x\n", (uint32_t) &boot_page_directory[PageDirectoryEntryIndex]);
