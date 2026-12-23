@@ -27,8 +27,8 @@ void SetupPhysicalMemoryManager(uint32_t mapAddress, uint32_t memorySize )
     // All blocks start as used; available regions are freed later
     used_blocks = max_blocks;
 
-    // set the address of the memory bitmap
-    memoryBitMap = (uint32_t*) mapAddress;
+    // set the address of the memory bitmap (physical -> higher-half virtual)
+    memoryBitMap = (uint32_t*) PADDR_TO_VADDR(mapAddress);
 
     // Set all places in memory as used (0xFF = bit clear = used in this convention)
     memset(memoryBitMap, 0xFF, bitmap_size);
