@@ -4,8 +4,12 @@
 
 #define ALIGN(addr, align) (((addr) & ~((align) - 1 )) + (align))
 
-extern uint32_t boot_page_directory[1024] ; // points to the wrong location
+// Recursive page directory mapping (PDE 1023 -> page directory itself):
+//   page directory at 0xFFFFF000, page table i at 0xFFC00000 + (i << 12)
+#define PAGE_DIR_VADDR   ((uint32_t*)0xFFFFF000)
+#define PAGE_TABLE_VADDR(pde) ((uint32_t*)(0xFFC00000 + ((pde) << 12)))
 
+extern uint32_t boot_page_directory[1024];
 extern uint32_t boot_page_table[1024];
 
 
@@ -14,107 +18,93 @@ void flush_cr3(){
 	             "movl %ecx, %cr3");
 }
 
+// Access the page directory through the recursive mapping
+static inline uint32_t* page_directory(){
+    return PAGE_DIR_VADDR;
+}
+
+// Access the page table for a virtual address through the recursive mapping
+static inline uint32_t* page_table_for(uint32_t vaddr){
+    return PAGE_TABLE_VADDR(vaddr >> 22);
+}
+
 
 void AllocatePage(uint32_t vaddr)
 {
-    //uint32_t page_aligned_address = ALIGN(vaddr, 4096);
+    int pde = vaddr >> 22;
+    int pte = (vaddr >> 12) & 0x1FFF;
 
-    // allocate a page at  virtual address
-    int PageDirectoryEntryIndex = vaddr >> 22;
-    int PageTableEntryIndex = (vaddr >> 12) & 0x1FFF;
+    printf("Allocation happening at PDE: %d PTE: %d\n", pde, pte);
 
-    printf("Allocation happening at PDE: %d PTE: %d\n", PageDirectoryEntryIndex, PageTableEntryIndex);
+    uint32_t* pd = page_directory();
 
-    uint32_t* page_table;
-    // check if the page directory entry is marked as present
-    if (boot_page_directory[PageDirectoryEntryIndex] & 0x1 )
+    if (pd[pde] & 0x1)
     {
         printf("Directory entry is marked as present\n");
-        page_table = (uint32_t*)((boot_page_directory[PageDirectoryEntryIndex] & 0xFFFFE000) + 0xC0000000);
-
     } else {
         printf("Mapping a new page directory entry with a page table\n");
-        // allocate a physical block for the new page table, zero it, and set the PDE
+        // allocate a physical block for the new page table, zero it, set the PDE
         void* new_page_table = allocate_block();
         memset(new_page_table, 0, 1024 * sizeof(uint32_t));
-        boot_page_directory[PageDirectoryEntryIndex] = VADDR_TO_PADDR(new_page_table) | 0x3;
-        page_table = (uint32_t*)((boot_page_directory[PageDirectoryEntryIndex] & 0xFFFFE000) + 0xC0000000);
+        pd[pde] = VADDR_TO_PADDR(new_page_table) | 0x3;
     }
 
-    printf("Page table address: 0x%x\n", (uint32_t)page_table);
-    // check if the page table entry is marked as present
-    if ( page_table[PageTableEntryIndex] & 0x1 )
+    uint32_t* pt = page_table_for(vaddr);
+    printf("Page table address: 0x%x\n", (uint32_t)pt);
+
+    if (pt[pte] & 0x1)
     {
         printf("page already present!\n");
-    } else{
+    } else {
         printf("Mapping a physical page.\n");
-        // Map the entry to a physical page
-        page_table[PageTableEntryIndex] = VADDR_TO_PADDR(allocate_block()) | 0x3;
+        pt[pte] = VADDR_TO_PADDR(allocate_block()) | 0x3;
     }
 
     asm ("cli; invlpg (%0); sti" :: "r" (vaddr) : "memory" );
-
-
 }
 
-void FreePage(uint32_t vaddr )
+void FreePage(uint32_t vaddr)
 {
-    // uint32_t page_aligned_address = ALIGN(vaddr, 4096);
+    int pde = vaddr >> 22;
+    int pte = (vaddr >> 12) & 0x1FFF;
 
-    // allocate a page at  virtual address
-    int PageDirectoryEntryIndex = vaddr >> 22;
-    int PageTableEntryIndex = (vaddr >> 12) & 0x1FFF;
+    uint32_t* pd = page_directory();
+    uint32_t* pt = page_table_for(vaddr);
 
-    uint32_t* pageTable = (uint32_t*)((boot_page_directory[PageDirectoryEntryIndex] & 0xFFFFE000) + 0xC0000000);
-
-
-    void* physicalAddressToFree = (void*)(pageTable[PageTableEntryIndex] & 0xFFFFE000);
+    void* physicalAddressToFree = (void*)(pt[pte] & 0xFFFFE000);
     free_block(physicalAddressToFree);
 
-    pageTable[PageTableEntryIndex] = 0x0;
-
-
+    pt[pte] = 0x0;
 }
 
 
-void Immediate_Map (  uint32_t vaddr, uint32_t paddr)
+void Immediate_Map(uint32_t vaddr, uint32_t paddr)
 {
     printf("map 0x%x to 0x%x\n", paddr, vaddr);
-    // allocate a page at  virtual address
-    int PageDirectoryEntryIndex = vaddr >> 22;
-    int PageTableEntryIndex = (vaddr >> 12) & 0x1FFF;
+    int pde = vaddr >> 22;
+    int pte = (vaddr >> 12) & 0x1FFF;
 
-    printf("Map address at PDE 0x%x PTE  0x%x\n", PageDirectoryEntryIndex, PageTableEntryIndex);
-    printf("boot pagedirectoy address: 0x%x\n", &boot_page_directory);
-    printf("PDE : 0x%x\n", boot_page_directory[PageTableEntryIndex]);
-     if (boot_page_directory[PageDirectoryEntryIndex] & 0x1 ) {
-        printf("Directory entry is marked as present\n");
+    uint32_t* pd = page_directory();
 
-    } else {
+    if (!(pd[pde] & 0x1)) {
         printf("Mapping a new page directory entry with a page table\n");
-        // mark the page table as present and allocate a physical block for it
-
-        void* new_page_dir = allocate_block();
-        memset(new_page_dir, 0 , 1024 * sizeof (uint32_t));
-        printf("New page directory address 0x%x\n", &new_page_dir);
-        boot_page_directory[PageDirectoryEntryIndex] = VADDR_TO_PADDR(new_page_dir) | 0x3;
+        void* new_page_table = allocate_block();
+        memset(new_page_table, 0, 1024 * sizeof(uint32_t));
+        pd[pde] = VADDR_TO_PADDR(new_page_table) | 0x3;
+    } else {
+        printf("Directory entry is marked as present\n");
     }
 
-    printf("PDE found at : 0x%x\n", (uint32_t) &boot_page_directory[PageDirectoryEntryIndex]);
-    uint32_t* page_table = (uint32_t*)((boot_page_directory[PageDirectoryEntryIndex] & 0xFFFFE000) + 0xC0000000);
-    printf("Page table address: 0x%x\n", (uint32_t)page_table);
+    uint32_t* pt = page_table_for(vaddr);
+    printf("Page table address: 0x%x\n", (uint32_t)pt);
 
-      // check if the page table entry is marked as present
-    if ( page_table[PageTableEntryIndex] & 0x1 )
+    if (pt[pte] & 0x1)
     {
         printf("page already present!\n");
-        printf("Entry found at addr: 0x%x\n", &(page_table[PageTableEntryIndex]));
-    } else{
+    } else {
         printf("Mapping a physical page.\n");
-        // Map the entry to a physical page
-        page_table[PageTableEntryIndex] = (uint32_t)(paddr | 0x3);
+        pt[pte] = (uint32_t)(paddr | 0x3);
     }
-
 
     asm ("invlpg (%0)" :: "r" (vaddr) : "memory" );
 }
@@ -123,11 +113,5 @@ void Immediate_Map (  uint32_t vaddr, uint32_t paddr)
 // NOT IMPLEMENTED
 void Immediate_Unmap(uint32_t vaddr)
 {
-    // NOTE: I will implement lazy unmapping for now 
-    //uint32_t page_aligned_address = ALIGN(vaddr, 4096);
-
-    // allocate a page at  virtual address
-    //int PageDirectoryEntryIndex = vaddr >> 22;
-    //int PageTableEntryIndex = (vaddr >> 12) & 0x1FFF;
-
+    // NOTE: I will implement lazy unmapping for now
 }
