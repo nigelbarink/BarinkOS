@@ -4,12 +4,12 @@
 #include "../i386/processor.h"
 #include "../memory/VirtualMemoryManager.h"
 #include "../syscalls.h"
-#include "../serial.h"
 
-// Print a formatted line to both VGA (printf) and serial (print_serial)
+#include "../klog.h"
+
+// Print a line to both VGA and serial via klog
 static void pf_log(const char* msg){
-    printf("%s", msg);
-    print_serial(msg);
+    print_dbg("%s", msg);
 }
 
 static void pf_log_hex(const char* label, uint32_t val){
